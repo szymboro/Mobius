@@ -54,6 +54,8 @@ final class SearchViewModel: ObservableObject {
         if let suggestion { query = suggestion }
         let text = trimmedQuery
         guard !text.isEmpty else { return }
+        // Picking a suggestion or a recent search doesn't end editing on its own.
+        Keyboard.dismiss()
         submittedQuery = text
         suggestions = []
         SearchHistory.shared.add(text)
@@ -232,5 +234,6 @@ struct SearchView: View {
                 .listRowSeparator(.hidden)
         }
         .listStyle(.plain)
+        .scrollDismissesKeyboard(.immediately)
     }
 }

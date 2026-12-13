@@ -45,6 +45,7 @@ final class NowPlaying: ObservableObject {
 
     private func open(videoId: String, expand shouldExpand: Bool, recordHistory: Bool) {
         guard !videoId.isEmpty else { return }
+        if shouldExpand { Keyboard.dismiss() }
         playedThisSession.insert(videoId)
         queue.removeAll { $0.videoId == videoId }
         if let model, model.videoId == videoId, !model.isClosed {

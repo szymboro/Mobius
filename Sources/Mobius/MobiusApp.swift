@@ -32,6 +32,8 @@ struct RootView: View {
     }
 
     @State private var selection: RootTab = .home
+    /// Bumped when the Search tab is tapped while already selected, to start typing.
+    @State private var searchActivation = 0
     /// One navigation path per tab, so `.video` pushes can be intercepted (see `path(for:)`).
     @State private var paths: [RootTab: [Route]] = [:]
     @ObservedObject private var nowPlaying = NowPlaying.shared
@@ -57,7 +59,7 @@ struct RootView: View {
     @ViewBuilder
     private var tabs: some View {
         if #available(iOS 26, *) {
-            TabView(selection: $selection) {
+            TabView(selection: tabSelection) {
                 Tab("Home", systemImage: "house", value: RootTab.home) {
                     stack(.home) { HomeView() }
                 }
@@ -71,13 +73,13 @@ struct RootView: View {
                     stack(.settings) { SettingsView() }
                 }
                 Tab("Search", systemImage: "magnifyingglass", value: RootTab.search, role: .search) {
-                    stack(.search) { SearchView() }
+                    stack(.search) { SearchView(activation: searchActivation) }
                 }
             }
             .tabBarMinimizeBehavior(.onScrollDown)
             .modifier(MiniPlayerAccessory(isEnabled: nowPlaying.model != nil && !nowPlaying.isExpanded))
         } else {
-            TabView(selection: $selection) {
+            TabView(selection: tabSelection) {
                 stack(.home) { HomeView() }
                     .tabItem { Label("Home", systemImage: "house") }
                     .tag(RootTab.home)
@@ -90,7 +92,7 @@ struct RootView: View {
                     .tabItem { Label("Library", systemImage: "books.vertical") }
                     .tag(RootTab.library)
 
-                stack(.search) { SearchView() }
+                stack(.search) { SearchView(activation: searchActivation) }
                     .tabItem { Label("Search", systemImage: "magnifyingglass") }
                     .tag(RootTab.search)
 
@@ -99,6 +101,17 @@ struct RootView: View {
                     .tag(RootTab.settings)
             }
         }
+    }
+
+    /// Notices a tap on the tab that's already selected (TabView sets the same value again).
+    private var tabSelection: Binding<RootTab> {
+        Binding(
+            get: { selection },
+            set: { tab in
+                if tab == selection, tab == .search { searchActivation += 1 }
+                selection = tab
+            }
+        )
     }
 
     /// A tab's NavigationStack with the mini player inset above the tab bar (unless the iOS 26.1+

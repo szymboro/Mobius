@@ -106,14 +106,23 @@ final class SearchViewModel: ObservableObject {
 }
 
 struct SearchView: View {
+    /// Changes when the Search tab is tapped again while selected: focus the field.
+    var activation = 0
     @StateObject private var model = SearchViewModel()
+    @State private var isSearchPresented = false
     @ObservedObject private var history = SearchHistory.shared
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         content
             .navigationTitle("Search")
-            .searchable(text: $model.query, prompt: "Search videos, channels, playlists")
+            // Always shown, not tucked under the title until the page is pulled down.
+            .searchable(text: $model.query, isPresented: $isSearchPresented,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "Search videos, channels, playlists")
+            .onChange(of: activation) {
+                isSearchPresented = true
+            }
             .searchSuggestions {
                 if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                     ForEach(history.queries.prefix(8), id: \.self) { query in

@@ -523,6 +523,15 @@ final class PlayerViewModel: ObservableObject {
         }
     }
 
+    /// AVKit's pause when leaving full screen (or minimizing), caught as the rate changes so the
+    /// audio doesn't stop for a moment. The delayed checks above remain as a fallback.
+    private func undoTransitionPause() {
+        guard let keepPlayingUntil, keepPlayingUntil > .now, !isClosed, let player, player.rate == 0,
+              !sabrServerNeedsRestart else { return }
+        PlaybackLog.shared.add("undoing pause during a transition")
+        player.play()
+    }
+
     func enterFullScreen() {
         guard !isFullScreen, player != nil else { return }
         fullScreenHandler?()
@@ -771,6 +780,10 @@ final class PlayerViewModel: ObservableObject {
                 Task { @MainActor in self?.playbackStateChanged() }
             },
             player.observe(\.rate, options: [.new]) { @Sendable [weak self] _, _ in
+                // AVKit pauses on the main thread; undo it right there, before any audio is lost.
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated { self?.undoTransitionPause() }
+                }
                 Task { @MainActor in self?.playbackStateChanged() }
             },
         ]

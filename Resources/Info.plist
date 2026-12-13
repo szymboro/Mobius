@@ -6,6 +6,10 @@
 	<string>Mobius</string>
 	<key>CFBundleName</key>
 	<string>Mobius</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.1</string>
+	<key>CFBundleVersion</key>
+	<string>2</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

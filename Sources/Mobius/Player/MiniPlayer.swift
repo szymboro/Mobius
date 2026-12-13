@@ -16,45 +16,41 @@ struct ExpandedPlayerHost: View {
             if let model = nowPlaying.model {
                 ExpandedPlayerMount(model: model, isExpanded: nowPlaying.isExpanded)
                     .id(ObjectIdentifier(model))
-                    // Child transitions don't run when their parent is inserted, so the mount
-                    // carries the slide for a fresh open.
-                    .transition(.slideOffScreen)
             }
         }
     }
 }
 
+/// Keeps the player mounted while expanded, for the length of the slide down after minimizing,
+/// and during PiP. The slides come from `ExpandedPlayer`'s own offset rather than an insertion
+/// transition: a transition started while the iOS 26 tab bar was minimized could stall off
+/// screen, so tapping the mini player did nothing visible until the tabs re-rendered.
 private struct ExpandedPlayerMount: View {
     @ObservedObject var model: PlayerViewModel
     let isExpanded: Bool
+    @State private var isMounted: Bool
+
+    init(model: PlayerViewModel, isExpanded: Bool) {
+        self.model = model
+        self.isExpanded = isExpanded
+        _isMounted = State(initialValue: isExpanded)
+    }
 
     var body: some View {
         ZStack {
-            if isExpanded || model.isPictureInPictureActive {
+            if isMounted || isExpanded || model.isPictureInPictureActive {
                 ExpandedPlayer(model: model, isExpanded: isExpanded)
-                    .transition(.slideOffScreen)
             }
         }
-    }
-}
-
-/// Slides the player fully below the screen. `.move(edge: .bottom)` only moves a view by its own
-/// (safe-area) height, but the player draws edge to edge, so its top ~90 pt stayed visible above
-/// the tab bar until the animation settled.
-private struct SlideOffScreen: ViewModifier {
-    let isActive: Bool
-
-    func body(content: Content) -> some View {
-        content.visualEffect { effect, proxy in
-            let insets = proxy.safeAreaInsets
-            return effect.offset(y: isActive ? proxy.size.height + insets.top + insets.bottom : 0)
+        .task(id: isExpanded) {
+            if isExpanded {
+                isMounted = true
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(700)) // NowPlaying.spring settles by then
+            guard !Task.isCancelled else { return }
+            isMounted = false
         }
-    }
-}
-
-private extension AnyTransition {
-    static var slideOffScreen: AnyTransition {
-        .modifier(active: SlideOffScreen(isActive: true), identity: SlideOffScreen(isActive: false))
     }
 }
 
@@ -62,6 +58,8 @@ private struct ExpandedPlayer: View {
     @ObservedObject var model: PlayerViewModel
     let isExpanded: Bool
     @State private var dragOffset: CGFloat = 0
+    /// False for the first frame after mounting, so the player slides up from below the screen.
+    @State private var isPresented = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -81,11 +79,14 @@ private struct ExpandedPlayer: View {
                    alignment: .top)
             .background(Color(.systemBackground))
             .clipShape(.rect(cornerRadius: dragOffset > 0 ? 24 : 0))
-            .offset(y: isExpanded ? dragOffset : proxy.size.height + insets.bottom + insets.top)
+            .offset(y: isExpanded && isPresented ? dragOffset : proxy.size.height + insets.bottom + insets.top)
             .ignoresSafeArea()
             .statusBarHidden(false)
             .allowsHitTesting(isExpanded)
             .accessibilityHidden(!isExpanded)
+        }
+        .task {
+            withAnimation(NowPlaying.spring) { isPresented = true }
         }
     }
 

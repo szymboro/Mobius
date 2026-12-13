@@ -41,6 +41,7 @@ struct RootView: View {
         ZStack {
             tabs
             ExpandedPlayerHost()
+                .zIndex(1)
         }
         .tint(.brandAccent)
         .onChange(of: scenePhase) { _, phase in

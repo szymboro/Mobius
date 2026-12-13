@@ -11,6 +11,8 @@ struct PlayerView: View {
     @State private var descriptionExpanded = false
     @State private var showingAddToPlaylist = false
     @State private var showingQueue = false
+    /// Taps on the video, which toggle AVKit's controls; the previous/next buttons follow along.
+    @State private var controlsTaps = 0
     @ObservedObject private var nowPlaying = NowPlaying.shared
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var deArrow = DeArrow.shared
@@ -58,6 +60,12 @@ struct PlayerView: View {
             }
         }
         .aspectRatio(16 / 9, contentMode: .fit)
+        .overlay {
+            if model.player != nil {
+                PreviousNextOverlay(model: model, clock: model.clock, tapCount: controlsTaps)
+            }
+        }
+        .simultaneousGesture(TapGesture().onEnded { controlsTaps += 1 })
         .simultaneousGesture(dragOffset.map { offset in
             MinimizeDrag.gesture(offset: offset) { [model] in model.enterFullScreen() }
         })
@@ -312,6 +320,59 @@ struct PlayerView: View {
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+/// YouTube-style previous / next buttons at the sides of the video. AVKit has no API for extra
+/// controls or for its controls' visibility, so these show and hide with taps on the video (as
+/// AVKit's do), stay up while paused, and fade out after a few seconds of playback.
+private struct PreviousNextOverlay: View {
+    @ObservedObject var model: PlayerViewModel
+    @ObservedObject var clock: PlaybackClock
+    let tapCount: Int
+    @ObservedObject private var nowPlaying = NowPlaying.shared
+    @State private var visible = false
+    @State private var lastTapCount = 0
+
+    var body: some View {
+        let shown = visible || !clock.isPlaying
+        HStack {
+            control("backward.end.fill", label: "Previous Video") { nowPlaying.playPrevious() }
+            Spacer()
+            control("forward.end.fill", label: "Next Video") { nowPlaying.playNext() }
+                .disabled(nowPlaying.upNext == nil)
+        }
+        .padding(.horizontal, 14)
+        .opacity(shown ? 1 : 0)
+        .allowsHitTesting(shown)
+        .animation(.easeInOut(duration: 0.2), value: shown)
+        .onChange(of: tapCount) { _, count in
+            guard count != lastTapCount else { return }
+            lastTapCount = count
+            visible.toggle()
+        }
+        .task(id: "\(visible)|\(clock.isPlaying)|\(tapCount)") {
+            guard visible, clock.isPlaying else { return }
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            visible = false
+        }
+    }
+
+    private func control(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            visible = true
+        } label: {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(.black.opacity(0.35), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
 

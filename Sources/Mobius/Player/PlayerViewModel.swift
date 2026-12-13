@@ -501,7 +501,26 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func pause() {
+        keepPlayingUntil = nil
         player?.pause()
+    }
+
+    /// AVKit pauses the player when its controller leaves the screen (minimizing) or its full
+    /// screen is dismissed. If playback was running, resume it should that happen in the next
+    /// moment. A pause from the user (mini bar, lock screen) cancels this.
+    private var keepPlayingUntil: Date?
+
+    func keepPlayingThroughTransition(_ reason: String) {
+        guard !isClosed, player != nil, !isPaused else { return }
+        let until = Date.now.addingTimeInterval(1.6)
+        keepPlayingUntil = until
+        for delay in [0.15, 0.5, 1.0, 1.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.keepPlayingUntil == until, !self.isClosed, self.isPaused else { return }
+                PlaybackLog.shared.add("resuming playback paused by \(reason)")
+                self.play()
+            }
+        }
     }
 
     func enterFullScreen() {
@@ -1014,6 +1033,7 @@ final class PlayerViewModel: ObservableObject {
 
     /// The expanded player was minimized to the mini bar; playback continues.
     func didMinimize() {
+        keepPlayingThroughTransition("minimizing")
         capturePosition()
         recordHistory()
     }

@@ -21,6 +21,9 @@ final class NowPlaying: ObservableObject {
     /// Videos to play after the current one, in order. Takes priority over autoplay.
     @Published private(set) var queue: [VideoInfo] = []
 
+    /// Videos played before the current one, most recent last ("previous").
+    @Published private(set) var history: [VideoInfo] = []
+
     /// Videos opened since launch, so autoplay doesn't loop between two related videos.
     private(set) var playedThisSession: Set<String> = []
 
@@ -37,6 +40,10 @@ final class NowPlaying: ObservableObject {
     /// otherwise the old one is torn down first so only one AVPlayer ever plays.
     /// `expand: false` (autoplay) keeps a minimized player minimized.
     func open(videoId: String, expand shouldExpand: Bool = true) {
+        open(videoId: videoId, expand: shouldExpand, recordHistory: true)
+    }
+
+    private func open(videoId: String, expand shouldExpand: Bool, recordHistory: Bool) {
         guard !videoId.isEmpty else { return }
         playedThisSession.insert(videoId)
         queue.removeAll { $0.videoId == videoId }
@@ -44,6 +51,11 @@ final class NowPlaying: ObservableObject {
             log("open \(videoId): already playing, expanding")
             expand()
             return
+        }
+        if recordHistory, let old = model, !old.isClosed, let video = old.video {
+            history.removeAll { $0.videoId == video.videoId || $0.videoId == videoId }
+            history.append(video)
+            if history.count > 50 { history.removeFirst(history.count - 50) }
         }
         if let old = model {
             log("open \(videoId): replacing \(old.videoId)")
@@ -81,6 +93,28 @@ final class NowPlaying: ObservableObject {
         guard let next = model?.nextVideo else { return false }
         open(videoId: next.videoId, expand: false)
         return true
+    }
+
+    /// What the next button would play: the queue first, else the autoplay candidate.
+    var upNext: VideoInfo? {
+        queue.first ?? model?.nextVideo
+    }
+
+    /// Previous: restarts the video when it's a few seconds in, otherwise goes back to the video
+    /// played before it. The current one goes to the top of the queue, so next returns to it.
+    func playPrevious() {
+        guard let model, !model.isClosed else { return }
+        if model.clock.position > 5 || history.isEmpty {
+            model.seek(to: 0)
+            return
+        }
+        let previous = history.removeLast()
+        if let current = model.video {
+            queue.removeAll { $0.videoId == current.videoId }
+            queue.insert(current, at: 0)
+        }
+        log("previous: \(previous.videoId)")
+        open(videoId: previous.videoId, expand: false, recordHistory: false)
     }
 
     /// Called when a video ends: plays the queue first, then autoplay if it's on.

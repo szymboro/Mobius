@@ -58,6 +58,7 @@ extension PlayerController.Coordinator: @preconcurrency AVPlayerViewControllerDe
         _ playerViewController: AVPlayerViewController,
         willEndFullScreenPresentationWithAnimationCoordinator coordinator: any UIViewControllerTransitionCoordinator
     ) {
+        model.keepPlayingThroughTransition("leaving full screen")
         coordinator.animate(alongsideTransition: nil) { [model] context in
             guard !context.isCancelled else { return }
             model.isFullScreen = false

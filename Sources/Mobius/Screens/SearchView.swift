@@ -112,6 +112,8 @@ struct SearchView: View {
     var activation = 0
     @StateObject private var model = SearchViewModel()
     @State private var isSearchPresented = false
+    /// The submitted query, put back if ending the search clears the field.
+    @State private var keptQuery: String?
     @ObservedObject private var history = SearchHistory.shared
     @ObservedObject private var settings = AppSettings.shared
 
@@ -129,7 +131,7 @@ struct SearchView: View {
                 if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                     ForEach(history.queries.prefix(8), id: \.self) { query in
                         Button {
-                            Task { await model.submit(query) }
+                            submit(query)
                         } label: {
                             Label(query, systemImage: "clock.arrow.circlepath")
                         }
@@ -138,7 +140,7 @@ struct SearchView: View {
                 }
                 ForEach(model.suggestions, id: \.self) { suggestion in
                     Button {
-                        Task { await model.submit(suggestion) }
+                        submit(suggestion)
                     } label: {
                         Label(suggestion, systemImage: "magnifyingglass")
                     }
@@ -146,17 +148,37 @@ struct SearchView: View {
                 }
             }
             .onSubmit(of: .search) {
-                Task { await model.submit() }
+                submit()
             }
             .task(id: model.query) {
                 await model.updateSuggestions()
             }
             .onChange(of: model.query) { _, query in
-                if query.isEmpty { model.reset() }
+                guard query.isEmpty else { return }
+                if let keptQuery {
+                    model.query = keptQuery
+                } else {
+                    model.reset()
+                }
+            }
+            .onChange(of: isSearchPresented) { _, presented in
+                // Editing again: clearing the field (or Cancel) goes back to recent searches.
+                if presented { keptQuery = nil }
             }
             .onChange(of: model.filter) {
                 Task { await model.search() }
             }
+    }
+
+    /// Runs the search and ends the search session, so the suggestions don't come back over the
+    /// results once the keyboard is gone. The query stays in the field.
+    private func submit(_ text: String? = nil) {
+        let query = text ?? model.query
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        model.query = query
+        keptQuery = query
+        isSearchPresented = false
+        Task { await model.submit(query) }
     }
 
     @ViewBuilder
@@ -195,7 +217,7 @@ struct SearchView: View {
             Section {
                 ForEach(history.queries, id: \.self) { query in
                     Button {
-                        Task { await model.submit(query) }
+                        submit(query)
                     } label: {
                         Label(query, systemImage: "clock.arrow.circlepath")
                             .frame(maxWidth: .infinity, alignment: .leading)

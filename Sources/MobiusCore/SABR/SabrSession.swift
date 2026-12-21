@@ -57,8 +57,16 @@ public actor SabrSession {
     private var serverURL: URL
     private var requestNumber = 0
     private var poToken: Data
-    private var regeneratedPoToken = false
+    /// PO tokens minted after the server reported attestation pending/rejected.
+    private var poTokenRefreshes = 0
     private var lastProtectionStatus = 0
+    /// STREAM_PROTECTION_STATUS 3 (rejected) responses so far, against the server's max_retries.
+    private var spsRejectCount = 0
+    /// Consecutive responses without any media: the server stopped serving (typically the PO token
+    /// isn't accepted and it only allowed the first minute).
+    private var emptyResponses = 0
+    private var receivedMedia = false
+    private var redirected = false
     private var playbackCookie: Data?
     private var backoffMs = 0
     private var sabrContexts: [Int: Data] = [:]
@@ -79,6 +87,11 @@ public actor SabrSession {
     /// Cached media segments kept per format (around the most recently requested segment).
     private let maxCachedSegments = 48
     private static let maxAttempts = 8
+    /// Give up after this many responses in a row without media (with the server's ~2 s backoff,
+    /// about 12 s), so the player can rebuild the stream instead of waiting on a dead session.
+    private static let maxEmptyResponses = 6
+    /// New PO tokens per session; all but the first come from a fresh BotGuard attestation.
+    private static let maxPoTokenRefreshes = 3
     private static let transientCodes: Set<URLError.Code> = [
         .timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet,
     ]
@@ -99,6 +112,9 @@ public actor SabrSession {
     }
 
     // MARK: - Public API
+
+    /// The error that ended this session, if any: every later request fails with it.
+    public var failure: (any Error)? { fatalError }
 
     /// Fetches the init segment and the full segment list (duration of every segment).
     public func index(for format: SabrFormat) async throws -> SabrSegmentIndex {
@@ -228,6 +244,8 @@ public actor SabrSession {
         var reader = UMPReader(data)
         partials.removeAll()
         partLog.removeAll()
+        receivedMedia = false
+        redirected = false
         defer {
             log("rn=\(requestNumber) pot=\(poToken.count) target=\(format.itag)#\(target.segment) t=\(playerTimeMs) -> \(data.count) B: "
                 + partLog.joined(separator: " "))
@@ -236,6 +254,25 @@ public actor SabrSession {
             try await process(part)
         }
         if reader.remaining > 0 { partLog.append("leftover=\(reader.remaining)") }
+
+        if receivedMedia || redirected {
+            emptyResponses = 0
+            return
+        }
+        emptyResponses += 1
+        partLog.append("empty#\(emptyResponses)")
+        if emptyResponses >= Self.maxEmptyResponses {
+            let error: SabrStreamError = lastProtectionStatus >= 2
+                ? .attestationRequired
+                : .segmentUnavailable(itag: format.itag, segment: target.segment)
+            partLog.append("giving up: \(error.localizedDescription)")
+            if lastProtectionStatus >= 2 {
+                // The next session (the player rebuilds the stream) must not reuse this attestation.
+                await YouTubeExtractor.poTokenProvider?.invalidate()
+            }
+            fatalError = error
+            throw error
+        }
     }
 
     private func buildRequest(targetKey: FormatKey, playerTimeMs: Int) -> Data {
@@ -348,7 +385,7 @@ public actor SabrSession {
 
     private func process(_ part: UMPReader.Part) async throws {
         guard let type = UMPPartType(rawValue: part.type) else {
-            if Self.debug { partLog.append("?\(part.type)") }
+            partLog.append("?\(part.type)")
             return
         }
         switch type {
@@ -366,7 +403,7 @@ public actor SabrSession {
             state.endSegmentNumber = m.int(4)
             state.endTimeMs = m.int(3)
             states[key] = state
-            if Self.debug { partLog.append("FIM(\(itag) end#\(m.int(4) ?? -1) \(m.int(3) ?? -1)ms)") }
+            partLog.append("FIM(\(itag) end#\(m.int(4) ?? -1) \(m.int(3) ?? -1)ms)")
 
         case .mediaHeader:
             let m = try ProtoMessage(part.data)
@@ -396,29 +433,33 @@ public actor SabrSession {
                     "content length mismatch for itag \(segment.key.itag) (\(segment.data.count) of \(expected))")
             }
             guard var state = states[segment.key] else { return }
-            if Self.debug { partLog.append("seg(\(segment.key.itag)#\(segment.isInit ? "init" : String(segment.sequenceNumber)))") }
+            partLog.append("seg(\(segment.key.itag)#\(segment.isInit ? "init" : String(segment.sequenceNumber)))")
             if segment.isInit {
                 if state.initRaw == nil { state.initRaw = segment.data }
             } else if segment.sequenceNumber > 0 {
                 state.segments[segment.sequenceNumber] = segment.data
             }
             states[segment.key] = state
+            receivedMedia = true
 
         case .nextRequestPolicy:
             let m = try ProtoMessage(part.data)
             backoffMs = m.int(4) ?? 0
             if let cookie = m.bytes(7) { playbackCookie = cookie }
-            if Self.debug { partLog.append("NRP(backoff \(backoffMs))") }
+            partLog.append("NRP(backoff \(backoffMs))")
 
         case .sabrRedirect:
             let m = try ProtoMessage(part.data)
-            if let string = m.string(1), let url = URL(string: string) { serverURL = url }
-            if Self.debug { partLog.append("REDIRECT") }
+            if let string = m.string(1), let url = URL(string: string) {
+                serverURL = url
+                redirected = true
+            }
+            partLog.append("REDIRECT")
 
         case .sabrContextUpdate:
             let m = try ProtoMessage(part.data)
             guard let type = m.int(1), let value = m.bytes(3) else { return }
-            if Self.debug { partLog.append("CTX(\(type) send=\(m.bool(4)) policy=\(m.int(5) ?? 0))") }
+            partLog.append("CTX(\(type) send=\(m.bool(4)) policy=\(m.int(5) ?? 0))")
             if m.int(5) == 2, sabrContexts[type] != nil { return } // KEEP_EXISTING
             sabrContexts[type] = value
             if m.bool(4) { sabrContextsToSend.insert(type) }
@@ -431,20 +472,22 @@ public actor SabrSession {
 
         case .streamProtectionStatus:
             let m = try ProtoMessage(part.data)
-            if Self.debug { partLog.append("SPS(\(m.int(1) ?? 0))") }
-            lastProtectionStatus = m.int(1) ?? 0
-            switch m.int(1) ?? 0 {
-            case 2: // attestation pending: mint a fresh streaming token for the next request
-                try await regeneratePoToken()
-            case 3: // attestation required
-                if regeneratedPoToken {
+            let status = m.int(1) ?? 0
+            let maxRetries = m.int(2).flatMap { $0 > 0 ? $0 : nil } ?? 5
+            partLog.append("SPS(\(status) max \(maxRetries))")
+            lastProtectionStatus = status
+            // As googlevideo's SabrStream: 2 = attestation pending, 3 = rejected. Either way mint a
+            // new token; rejections count against the server's max_retries.
+            guard status == 2 || status == 3 else { break }
+            if status == 3 {
+                spsRejectCount += 1
+                if spsRejectCount >= maxRetries {
+                    await YouTubeExtractor.poTokenProvider?.invalidate()
                     fatalError = SabrStreamError.attestationRequired
                     throw SabrStreamError.attestationRequired
                 }
-                try await regeneratePoToken()
-            default:
-                break
             }
+            await refreshPoToken()
 
         case .reloadPlayerResponse:
             fatalError = SabrStreamError.reloadRequired
@@ -453,20 +496,32 @@ public actor SabrSession {
         case .sabrError:
             let m = try ProtoMessage(part.data)
             let error = SabrStreamError.server(type: m.string(1) ?? "unknown", code: m.int(2) ?? 0)
-            if Self.debug { partLog.append("ERROR(\(error))") }
+            partLog.append("ERROR(\(error))")
             fatalError = error
             throw error
 
         case .sabrSeek:
-            if Self.debug { partLog.append("SEEK(\((try? ProtoMessage(part.data))?.int(1) ?? -1))") } // our next request always states the position it wants
+            // Our next request always states the position it wants.
+            partLog.append("SEEK(\((try? ProtoMessage(part.data))?.int(1) ?? -1))")
         }
     }
 
-    private func regeneratePoToken() async throws {
-        guard !regeneratedPoToken, let provider = YouTubeExtractor.poTokenProvider else { return }
-        regeneratedPoToken = true
-        let token = try await provider.poToken(for: manifest.visitorData)
-        if let data = Data(base64URLEncoded: token) { poToken = data }
+    /// Mints a new streaming PO token. The first refresh reuses the current BotGuard attestation;
+    /// later ones (the server still isn't satisfied) start from a fresh one.
+    private func refreshPoToken() async {
+        guard poTokenRefreshes < Self.maxPoTokenRefreshes, let provider = YouTubeExtractor.poTokenProvider else { return }
+        poTokenRefreshes += 1
+        let fresh = poTokenRefreshes > 1
+        if fresh { await provider.invalidate() }
+        do {
+            let token = try await provider.poToken(for: manifest.visitorData)
+            if let data = Data(base64URLEncoded: token), !data.isEmpty {
+                poToken = data
+                partLog.append("new PO token #\(poTokenRefreshes)\(fresh ? " (fresh BotGuard)" : "")")
+            }
+        } catch {
+            partLog.append("PO token refresh failed: \(error.localizedDescription)")
+        }
     }
 
     /// Falls back to matching by itag when the server's FormatId omits/changes xtags.

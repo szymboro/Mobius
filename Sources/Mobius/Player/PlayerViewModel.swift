@@ -829,6 +829,12 @@ final class PlayerViewModel: ObservableObject {
     private func startSabr(preferredQuality: String) async throws -> AVPlayerItem {
         let manifest = try await YouTubeExtractor.sabrManifest(videoId: videoId)
         let server = try SabrHLSServer(manifest: manifest)
+        server.onSessionFailure = { [weak self, weak server] error in
+            Task { @MainActor in
+                guard let self, let server else { return }
+                await self.sabrSessionFailed(error, server: server)
+            }
+        }
         server.audioOnly = isAudioOnly // before start(), which prefetches the first indexes
         // The session's choice starts from Settings › Preferred Quality.
         let selection = Self.resolve(Self.height(ofQuality: preferredQuality), in: server.availableQualities)
@@ -878,6 +884,13 @@ final class PlayerViewModel: ObservableObject {
             let message = item.error.map { Self.describe($0) } ?? "unknown error"
             Task { @MainActor in await self?.sabrPlaybackFailed(message) }
         }
+    }
+
+    /// The SABR session itself is dead (YouTube stopped serving it): don't wait for AVPlayer's
+    /// own timeouts, rebuild the stream (or fall back) right away.
+    private func sabrSessionFailed(_ error: any Error, server: SabrHLSServer) async {
+        guard !isClosed, sabrServer === server, !isRefreshing else { return }
+        await sabrPlaybackFailed("SABR session ended: \(Self.describe(error))")
     }
 
     /// AVPlayer gave up on the SABR stream: switch to the fallback at the same position.

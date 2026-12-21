@@ -17,6 +17,9 @@ Pipeline:
 public protocol PoTokenProvider: Sendable {
     /// BotGuard PO token minted for `identifier` (a videoId or visitorData), base64url-encoded.
     func poToken(for identifier: String) async throws -> String
+    /// Drops the cached attestation so the next token comes from a fresh one (default: no-op).
+    /// SabrSession calls it when YouTube keeps answering STREAM_PROTECTION_STATUS 2/3.
+    func invalidate() async
 }
 
 /// Injected by the app (JavaScriptCore). Runs YouTube's player JS.

@@ -18,6 +18,10 @@ public final class BotGuardPoTokenProvider: PoTokenProvider, Sendable {
     public func poToken(for identifier: String) async throws -> String {
         try await BotGuardMinter.shared.poToken(for: identifier)
     }
+
+    public func invalidate() async {
+        await BotGuardMinter.shared.invalidate()
+    }
 }
 
 public struct BotGuardError: Error, LocalizedError, Sendable {
@@ -45,6 +49,12 @@ final class BotGuardMinter {
             let (fresh, _) = try await generator(forceRecreate: true)
             return try await fresh.mint(identifier: identifier)
         }
+    }
+
+    /// The next mint loads a new BotGuard page (new challenge and integrity token).
+    func invalidate() {
+        generator?.close()
+        generator = nil
     }
 
     private func generator(forceRecreate: Bool) async throws -> (BotGuardWebView, Bool) {

@@ -4,6 +4,13 @@ import Foundation
 public protocol PoTokenProvider: Sendable {
     /// BotGuard PO token minted for `identifier` (a videoId or visitorData), base64url-encoded.
     func poToken(for identifier: String) async throws -> String
+    /// Drops the cached attestation (BotGuard page / integrity token), so the next `poToken(for:)`
+    /// is minted from a fresh one. Called when YouTube keeps refusing tokens from the current one.
+    func invalidate() async
+}
+
+public extension PoTokenProvider {
+    func invalidate() async {}
 }
 
 /// Injected by the app (JavaScriptCore). Runs YouTube's player JS.

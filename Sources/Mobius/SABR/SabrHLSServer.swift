@@ -46,6 +46,12 @@ final class SabrHLSServer: @unchecked Sendable {
     /// nil = Auto (adaptive up to `autoMaxQuality`).
     private var selectedQualityOnQueue: Int?
     private var audioOnlyOnQueue = false
+    private var reportedFailure = false
+
+    /// Called once, off the main thread, when the SABR session has failed for good (e.g. YouTube
+    /// stopped accepting the PO token): every later segment request would fail too, so the owner
+    /// should rebuild the stream rather than wait for AVPlayer to give up.
+    var onSessionFailure: (@Sendable (any Error) -> Void)?
 
     /// Auto lists every variant up to this quality; higher ones need an explicit choice.
     static let autoMaxQuality = 1080
@@ -286,13 +292,24 @@ final class SabrHLSServer: @unchecked Sendable {
 
     private func respondAsync(_ reply: @escaping @Sendable (HTTPResponse) -> Void,
                               _ work: @escaping @Sendable () async throws -> HTTPResponse) {
-        Task.detached(priority: .userInitiated) {
+        let session = self.session
+        Task.detached(priority: .userInitiated) { [weak self] in
             do {
                 reply(try await work())
             } catch {
                 reply(.text(502, "SABR error: \(error.localizedDescription)"))
+                if let failure = await session.failure { self?.reportFailure(failure) }
             }
         }
+    }
+
+    private func reportFailure(_ error: any Error) {
+        let callback: (@Sendable (any Error) -> Void)? = queue.sync {
+            guard !reportedFailure, !stopped else { return nil }
+            reportedFailure = true
+            return onSessionFailure
+        }
+        callback?(error)
     }
 
     // MARK: Playlists

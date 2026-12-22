@@ -7,11 +7,21 @@ import Foundation
 /// Each channel is read from RSS, falling back to InnerTube; the result is merged with Piped's feed.
 enum SubscriptionFeed {
     static func load(channelIds: [String], api: PipedAPI) async throws -> [StreamItem] {
-        async let pipedResult: Result<[StreamItem], Error> = {
-            do { return .success(try await api.feed(channelIds: channelIds)) } catch { return .failure(error) }
-        }()
-        async let direct = latestFromYouTube(channelIds: channelIds)
-        let (piped, fresh) = await (pipedResult, direct)
+        let pipedTask = Task { try await api.feed(channelIds: channelIds) }
+        let (piped, fresh) = await withTaskCancellationHandler {
+            let fresh = await latestFromYouTube(channelIds: channelIds)
+            // Piped instances can hang for a minute: with videos from YouTube at hand it only gets
+            // a moment longer.
+            let limit = Task {
+                try await Task.sleep(nanoseconds: fresh.isEmpty ? 15_000_000_000 : 2_000_000_000)
+                pipedTask.cancel()
+            }
+            let piped = await pipedTask.result
+            limit.cancel()
+            return (piped, fresh)
+        } onCancel: {
+            pipedTask.cancel()
+        }
         try Task.checkCancellation()
 
         var merged: [String: StreamItem] = [:]
@@ -31,7 +41,10 @@ enum SubscriptionFeed {
                 merged[item.videoId] = item
             }
         case .failure(let error):
-            if merged.isEmpty { throw error }
+            // Cut off by the limit above, not by the caller: report it as a timeout, since screens
+            // ignore cancellations and would keep loading.
+            let cutOff = error is CancellationError || (error as? URLError)?.code == .cancelled
+            if merged.isEmpty { throw cutOff ? URLError(.timedOut) : error }
         }
         return Array(merged.values)
     }

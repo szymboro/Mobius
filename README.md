@@ -57,11 +57,20 @@ No Google account is used and nothing is sent to the developer.
 
 ## Install
 
-**SideStore / AltStore:** add this source to install Mobius and get its updates:
+On your iPhone or iPad, tap a button to add the Mobius source to [SideStore](https://sidestore.io) or [LiveContainer](https://github.com/LiveContainer/LiveContainer) (3.7 or later):
+
+<a href="https://szymboro.github.io/Mobius/#add-sidestore"><img src="Branding/add-sidestore.svg" height="44" alt="Add to SideStore"></a>
+<a href="https://szymboro.github.io/Mobius/#add-livecontainer"><img src="Branding/add-livecontainer.svg" height="44" alt="Add to LiveContainer"></a>
+
+Then install Mobius from the source. SideStore offers new versions as updates; in LiveContainer, install the new version from the source over the old one.
+
+If the buttons don't work, or you use AltStore, add this link in the app's Sources screen:
 
 ```
 https://raw.githubusercontent.com/szymboro/Mobius/main/apps.json
 ```
+
+> Already have Mobius? Install over it and don't delete it first: subscriptions, history and playlists are stored only in the app.
 
 The app isn't on the App Store. You can also download the `.ipa` from [Releases](https://github.com/szymboro/Mobius/releases), build an `.ipa` (see below) or use one you trust, and sideload it with a tool such as [SideStore](https://sidestore.io), [AltStore](https://altstore.io) or [LiveContainer](https://github.com/LiveContainer/LiveContainer).
 

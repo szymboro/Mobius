@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install Mobius</title>
+<link rel="icon" href="https://raw.githubusercontent.com/szymboro/Mobius/main/Resources/AppIcon.png">
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 26rem; margin: 0 auto; padding: 3rem 1.25rem; text-align: center; }
+  img { width: 96px; height: 96px; border-radius: 22px; }
+  h1 { margin: .75rem 0 .25rem; font-size: 1.75rem; }
+  a.button, button { display: block; width: 100%; box-sizing: border-box; margin: .75rem 0; padding: .85rem; border: 0; border-radius: 14px;
+    font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; background: #ff5c7a; color: #2b0610; }
+  button { background: #8883; color: inherit; }
+  code { display: block; margin-top: 1.5rem; font-size: .8rem; overflow-wrap: anywhere; }
+  p.small { font-size: .875rem; opacity: .75; }
+</style>
+</head>
+<body>
+<img src="https://raw.githubusercontent.com/szymboro/Mobius/main/Resources/AppIcon.png" alt="">
+<h1>Mobius</h1>
+<p>Open this page on your iPhone or iPad and choose the app you install with.</p>
+<a class="button" id="sidestore" href="sidestore://source?url=https://raw.githubusercontent.com/szymboro/Mobius/main/apps.json">Add to SideStore</a>
+<a class="button" id="livecontainer" href="livecontainer://sources?url=https://raw.githubusercontent.com/szymboro/Mobius/main/apps.json">Add to LiveContainer</a>
+<button id="copy" type="button">Copy source link</button>
+<p class="small">Nothing happens? The app has to be installed first. You can also paste this link in its Sources screen:</p>
+<code id="source">https://raw.githubusercontent.com/szymboro/Mobius/main/apps.json</code>
+<p class="small"><a href="https://github.com/szymboro/Mobius">Mobius on GitHub</a></p>
+<script>
+  document.getElementById("copy").onclick = async (event) => {
+    const button = event.target;
+    try {
+      await navigator.clipboard.writeText(document.getElementById("source").textContent);
+      button.textContent = "Copied";
+    } catch { button.textContent = "Couldn't copy, select the link below"; }
+  };
+  // The README's buttons open the app right away; GitHub doesn't allow links to apps itself.
+  const target = { "#add-sidestore": "sidestore", "#add-livecontainer": "livecontainer" }[location.hash];
+  if (target) location.href = document.getElementById(target).href;
+</script>
+</body>
+</html>

@@ -37,6 +37,7 @@ struct RootView: View {
     /// One navigation path per tab, so `.video` pushes can be intercepted (see `path(for:)`).
     @State private var paths: [RootTab: [Route]] = [:]
     @ObservedObject private var nowPlaying = NowPlaying.shared
+    @ObservedObject private var downloads = DownloadManager.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -46,6 +47,12 @@ struct RootView: View {
                 .zIndex(1)
         }
         .tint(.brandAccent)
+        .alert(
+            downloads.notice ?? "",
+            isPresented: Binding(get: { downloads.notice != nil }, set: { if !$0 { downloads.notice = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        }
         .onChange(of: scenePhase) { _, phase in
             nowPlaying.scenePhaseChanged(phase)
         }

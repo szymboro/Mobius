@@ -2,7 +2,7 @@ import SwiftUI
 import MobiusCore
 
 extension View {
-    /// Long-press menu for a video: queue, add to a local playlist, share.
+    /// Long-press menu for a video: queue, add to a local playlist, download, share.
     func videoContextMenu(_ video: VideoInfo) -> some View {
         modifier(VideoContextMenu(video: video))
     }
@@ -22,6 +22,7 @@ private struct VideoContextMenu: ViewModifier {
                 } label: {
                     Label("Add to Playlist", systemImage: "text.badge.plus")
                 }
+                DownloadMenu(video: video)
                 if let url = video.shareURL {
                     ShareLink(item: url) {
                         Label("Share", systemImage: "square.and.arrow.up")

@@ -15,6 +15,8 @@ struct LibraryView: View {
                 }
             }
 
+            DownloadsSection()
+
             Section("Recently Watched") {
                 if library.history.isEmpty {
                     Text("Videos you watch will appear here.")

@@ -154,6 +154,13 @@ public actor SabrSession {
         }
     }
 
+    /// Frees cached segments a download has already written; playback keeps them for seeking back.
+    public func discardSegments(through number: Int, of format: SabrFormat) {
+        let key = Self.key(format)
+        guard let cached = states[key]?.segments.keys else { return }
+        for segment in cached.filter({ $0 <= number }) { states[key]?.segments.removeValue(forKey: segment) }
+    }
+
     // MARK: - Request queue
 
     /// Runs one SABR request for `target`, or waits for the request already in flight.

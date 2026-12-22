@@ -11,6 +11,7 @@ enum Route: Hashable {
     case subscriptionFeed
     case liveNow
     case localPlaylists
+    case downloads
 
     /// Maps a search / channel-tab result to its destination.
     init?(_ item: ContentItem) {
@@ -38,6 +39,7 @@ private struct RouteDestinations: ViewModifier {
             case .subscriptionFeed: VideoListView(title: "Featured", source: .subscriptions)
             case .liveNow: VideoListView(title: "Live Now", source: .liveNow)
             case .localPlaylists: LocalPlaylistsView()
+            case .downloads: DownloadsView()
             }
         }
     }

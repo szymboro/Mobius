@@ -167,6 +167,7 @@ struct PlayerView: View {
                       systemImage: "list.bullet")
             }
             QualityMenu(model: model)
+            DownloadMenu(video: video, qualities: model.downloadQualities)
             Button {
                 model.setAudioOnly(!model.isAudioOnly)
             } label: {

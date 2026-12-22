@@ -198,7 +198,9 @@ final class NowPlaying: ObservableObject {
     func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .background: model?.appDidEnterBackground()
-        case .active: model?.appDidBecomeActive()
+        case .active:
+            model?.appDidBecomeActive()
+            DownloadManager.shared.appDidBecomeActive()
         default: break
         }
     }

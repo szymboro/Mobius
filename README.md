@@ -18,6 +18,7 @@ A private YouTube client for iPhone and iPad, without Google accounts, ads or tr
 - Full screen always turns to landscape on iPhone, even with the rotation lock on
 - Quality menu (Auto or a fixed resolution), with a preferred quality in Settings
 - **Audio only**: streams only the audio (no video data is downloaded) and shows the cover art instead – ideal for music
+- **Downloads**: save a video (in the quality you pick) or just its audio to watch offline; share the file or save it to Files or Photos
 - **Autoplay**: plays the next related video when one ends, also in the background; the "next" button on the lock screen and headphones skips to it
 - SponsorBlock: skips sponsors, intros and other segments you choose
 - [DeArrow](https://dearrow.ajay.app) (optional): replaces clickbait titles and thumbnails with community-submitted ones; lookups send only a hash prefix of the video ID
@@ -37,6 +38,7 @@ A private YouTube client for iPhone and iPad, without Google accounts, ads or tr
 
 **Your library – stored only on your device**
 - Subscriptions without an account
+- Downloaded videos, which play without a connection
 - Watch history with resume positions (swipe to remove an entry)
 - Local playlists; any YouTube playlist can be saved as a local copy
 - Import from NewPipe, LibreTube / Piped backups, FreeTube, YouTube Takeout or a plain list of links

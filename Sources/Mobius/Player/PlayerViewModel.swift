@@ -40,6 +40,8 @@ final class PlayerViewModel: ObservableObject {
         case none, youtubeHLS, sabr, progressive, localHLS
         /// Audio only: a progressive audio stream (Piped source, or the SABR fallback).
         case audioStream
+        /// The file saved by `DownloadManager`.
+        case downloaded
     }
     enum Tab: String, CaseIterable, Identifiable {
         case related = "Related"
@@ -142,7 +144,15 @@ final class PlayerViewModel: ObservableObject {
         let settings = AppSettings.shared
         PlaybackLog.shared.begin("video \(videoId), source \(settings.streamSource.rawValue), quality \(settings.preferredQuality)")
         do {
-            let streams = try await settings.streams(videoId: videoId)
+            let streams: Streams
+            if DownloadManager.shared.fileURL(for: videoId) != nil,
+               let download = DownloadManager.shared.download(for: videoId) {
+                // Saved details: works offline. Related videos are fetched below, when online.
+                streams = download.streams
+                if download.audioOnly { isAudioOnly = true }
+            } else {
+                streams = try await settings.streams(videoId: videoId)
+            }
             guard !isClosed else { return }
             self.streams = streams
             related = (optional(streams.relatedStreams) ?? []).map { VideoInfo($0) }.uniqued()
@@ -294,7 +304,15 @@ final class PlayerViewModel: ObservableObject {
 
     // MARK: Playback
 
-    /// Playback order: YouTube's HLS → SABR through the local `SabrHLSServer` (on-device source,
+    /// The downloaded file, unless it has only audio and the video is wanted.
+    private var downloadedFile: URL? {
+        let manager = DownloadManager.shared
+        guard let file = manager.fileURL(for: videoId), let download = manager.download(for: videoId),
+              isAudioOnly || !download.audioOnly else { return nil }
+        return file
+    }
+
+    /// Playback order: a downloaded file → YouTube's HLS → SABR through the local `SabrHLSServer` (on-device source,
     /// non-live) → a muxed progressive stream → HLS built on the device from the DASH files.
     /// Audio only (non-live): SABR's audio playlist, else the audio stream itself; HLS is skipped.
     private func startPlayback(_ streams: Streams, preferredQuality: String) async {
@@ -321,7 +339,11 @@ final class PlayerViewModel: ObservableObject {
         var sabrFailure: String?
         let log = PlaybackLog.shared
         log.add("streams: hls=\(streams.hls != nil) live=\(streams.isLive) video=\(streams.videoStreams.count) audio=\(streams.audioStreams.count) duration=\(streams.duration)s")
-        if let hls = optional(streams.hls), !hls.isEmpty, let url = URL(string: hls), !wantsAudioStream(streams) {
+        if let file = downloadedFile {
+            log.add("playing the downloaded file")
+            item = AVPlayerItem(url: file)
+            playbackKind = .downloaded
+        } else if let hls = optional(streams.hls), !hls.isEmpty, let url = URL(string: hls), !wantsAudioStream(streams) {
             log.add("playing YouTube HLS")
             item = AVPlayerItem(url: url)
             playbackKind = .youtubeHLS
@@ -403,7 +425,8 @@ final class PlayerViewModel: ObservableObject {
 
     /// Resuming after a long pause, or a stall that doesn't clear, gets a fresh stream.
     private func checkStreamHealth() {
-        guard let player, !isClosed, !isRefreshing else { return }
+        // A file on the device never goes stale.
+        guard let player, !isClosed, !isRefreshing, playbackKind != .downloaded else { return }
         let status = player.timeControlStatus
         if status != .paused, let pausedAt, Date().timeIntervalSince(pausedAt) > Self.staleAfter {
             self.pausedAt = nil
@@ -589,6 +612,12 @@ final class PlayerViewModel: ObservableObject {
             configureQualityMenu(streams: streams, preferredQuality: preferredQuality)
             applyQualityCap(to: item)
             replaceItem(with: item)
+        case .downloaded:
+            // A downloaded video just shows the cover instead; only an audio download has to
+            // switch to streaming to show the video.
+            if downloadedFile == nil {
+                await refreshStream(reason: "video wanted, only audio is downloaded", thenPlay: !isPaused)
+            }
         case .none:
             break
         }
@@ -646,7 +675,7 @@ final class PlayerViewModel: ObservableObject {
             qualityOptions = heights
             qualityMode = heights.isEmpty ? .unavailable : .maximum
             qualitySelection = Self.resolve(preferred, in: heights)
-        case .none, .audioStream:
+        case .none, .audioStream, .downloaded:
             qualityOptions = []
             qualityMode = .unavailable
             qualitySelection = nil
@@ -690,7 +719,7 @@ final class PlayerViewModel: ObservableObject {
         case .progressive:
             guard let streams, let url = Self.playbackURL(for: streams, preferredQuality: Self.qualityLabel(quality)) else { return }
             replaceItem(with: AVPlayerItem(url: url))
-        case .none, .audioStream:
+        case .none, .audioStream, .downloaded:
             break
         }
     }
@@ -706,6 +735,9 @@ final class PlayerViewModel: ObservableObject {
         playingQuality = nil
         onEvent?(.playback)
     }
+
+    /// Qualities to offer for downloading, when the stream says exactly which there are.
+    var downloadQualities: [Int] { playbackKind == .sabr ? qualityOptions : [] }
 
     /// "auto", or "720p".
     static func qualityLabel(_ quality: Int?) -> String {

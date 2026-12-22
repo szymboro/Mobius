@@ -1,0 +1,22 @@
+{
+  "name": "Mobius",
+  "identifier": "com.github.szymboro.mobius.source",
+  "subtitle": "A private YouTube client for iPhone and iPad",
+  "iconURL": "https://raw.githubusercontent.com/szymboro/Mobius/main/Resources/AppIcon.png",
+  "website": "https://github.com/szymboro/Mobius",
+  "tintColor": "#FF5C7A",
+  "apps": [
+    {
+      "name": "Mobius",
+      "bundleIdentifier": "com.github.szymboro.mobius",
+      "developerName": "szymboro",
+      "subtitle": "A private YouTube client",
+      "localizedDescription": "Watch YouTube without a Google account, ads or tracking: background playback, Picture-in-Picture, downloads, audio only, SponsorBlock, and subscriptions, history and playlists stored only on your device.",
+      "iconURL": "https://raw.githubusercontent.com/szymboro/Mobius/main/Resources/AppIcon.png",
+      "tintColor": "#FF5C7A",
+      "category": "photo-video",
+      "appPermissions": { "entitlements": [], "privacy": {} },
+      "versions": []
+    }
+  ]
+}

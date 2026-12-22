@@ -57,7 +57,13 @@ No Google account is used and nothing is sent to the developer.
 
 ## Install
 
-The app isn't on the App Store. Build an `.ipa` (see below) or use one you trust, and sideload it with a tool such as [SideStore](https://sidestore.io), [AltStore](https://altstore.io) or [LiveContainer](https://github.com/LiveContainer/LiveContainer).
+**SideStore / AltStore:** add this source to install Mobius and get its updates:
+
+```
+https://raw.githubusercontent.com/szymboro/Mobius/main/apps.json
+```
+
+The app isn't on the App Store. You can also download the `.ipa` from [Releases](https://github.com/szymboro/Mobius/releases), build an `.ipa` (see below) or use one you trust, and sideload it with a tool such as [SideStore](https://sidestore.io), [AltStore](https://altstore.io) or [LiveContainer](https://github.com/LiveContainer/LiveContainer).
 
 Requires iOS 17 or later. The Liquid Glass design needs iOS 26; earlier versions get the classic look.
 
@@ -73,6 +79,8 @@ xtool setup
 
 xtool dev build --ipa    # writes xtool/Mobius.ipa
 ```
+
+To publish a version, raise it in `Resources/Info.plist`, commit, push, and run `scripts/release.sh "What's new"`: it creates the GitHub release and updates `apps.json`, the source above.
 
 Project layout:
 

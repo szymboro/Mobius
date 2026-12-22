@@ -15,8 +15,22 @@
       "iconURL": "https://raw.githubusercontent.com/szymboro/Mobius/main/Resources/AppIcon.png",
       "tintColor": "#FF5C7A",
       "category": "photo-video",
-      "appPermissions": { "entitlements": [], "privacy": {} },
-      "versions": []
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSPhotoLibraryAddUsageDescription": "Saves downloaded videos to your photo library when you choose Save to Photos."
+        }
+      },
+      "versions": [
+        {
+          "version": "1.0.8",
+          "date": "2026-12-22",
+          "localizedDescription": "- Download videos to watch offline, or save them to Photos\n- Subscriptions and Featured load again when the Piped server doesn't respond",
+          "downloadURL": "https://github.com/szymboro/Mobius/releases/download/v1.0.8/Mobius.ipa",
+          "size": 9575322,
+          "minOSVersion": "17.0"
+        }
+      ]
     }
   ]
 }

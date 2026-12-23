@@ -23,6 +23,14 @@
       },
       "versions": [
         {
+          "version": "1.1.0",
+          "date": "2026-12-23",
+          "localizedDescription": "- Videos no longer freeze and reload after about a minute\n- Downloads are interrupted less often for the same reason",
+          "downloadURL": "https://github.com/szymboro/Mobius/releases/download/v1.1.0/Mobius.ipa",
+          "size": 9780259,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.8",
           "date": "2026-12-22",
           "localizedDescription": "- Download videos to watch offline, or save them to Photos\n- Subscriptions and Featured load again when the Piped server doesn't respond",

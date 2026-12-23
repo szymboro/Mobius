@@ -294,6 +294,45 @@ extension YouTubeExtractor {
         throw lastError ?? SabrStreamError.noSabrStream("no SABR client configured")
     }
 
+    /// Sessions `sabrStream` tries before settling for one that YouTube will cut off.
+    private static let maxSabrSessions = 6
+
+    /// A SABR manifest with a started session that YouTube is willing to serve in full.
+    ///
+    /// YouTube marks some visitorData + video pairs as needing attestation (STREAM_PROTECTION_STATUS 2) and
+    /// stops them after the first minute, whichever PO token they carry; others get a "not a bot" player
+    /// response. The verdict sticks to the visitorData and shows in the very first response, so ask for a new
+    /// visitorData until a session is clean, before anything plays.
+    public static func sabrStream(
+        videoId: String, session: URLSession = .shared
+    ) async throws -> (manifest: SabrManifest, session: SabrSession) {
+        var attempt = 1
+        while true {
+            try Task.checkCancellation()
+            let visitorData = try await webSession(session: session).visitorData
+            do {
+                let manifest = try await sabrManifest(videoId: videoId, session: session)
+                let sabr = SabrSession(manifest: manifest, session: session)
+                // The audio index is needed for playback anyway; the session keeps it.
+                if let audio = SabrSession.defaultAudio(in: manifest.formats) { _ = try? await sabr.index(for: audio) }
+                guard await sabr.needsAttestation, attempt < maxSabrSessions else { return (manifest, sabr) }
+                PlaybackLog.shared.add("session \(attempt) would stop after a minute, trying a new visitorData", "extractor")
+                discardVisitorData(manifest.visitorData)
+            } catch ExtractorError.unplayable(status: "LOGIN_REQUIRED", _) where attempt < 3 {
+                // Few tries: it is also the answer for age-restricted and private videos, which no visitorData fixes.
+                PlaybackLog.shared.add("session \(attempt) got LOGIN_REQUIRED, trying a new visitorData", "extractor")
+                discardVisitorData(visitorData)
+            }
+            attempt += 1
+        }
+    }
+
+    /// Makes the next `webSession` fetch a new visitorData, unless someone already replaced this one.
+    static func discardVisitorData(_ visitorData: String) {
+        guard let cached = webSessionCache.value, cached.visitorData == visitorData else { return }
+        webSessionCache.value = ("", cached.clientVersion, cached.fetched)
+    }
+
     /// Returns nil when the provider fails or takes longer than `seconds`.
     static func poTokenWithTimeout(_ provider: any PoTokenProvider, identifier: String, seconds: Double) async -> String? {
         await withTaskGroup(of: String?.self) { group in
@@ -413,7 +452,13 @@ extension YouTubeExtractor {
     /// as a PO token binding, so it comes from `/visitor_id` (the same value a player response reports).
     static func webSession(session: URLSession) async throws -> (visitorData: String, clientVersion: String) {
         if let cached = webSessionCache.value, Date().timeIntervalSince(cached.fetched) < 3600 {
-            return (cached.visitorData, cached.clientVersion)
+            if !cached.visitorData.isEmpty { return (cached.visitorData, cached.clientVersion) }
+            // Discarded: only the visitorData needs replacing.
+            guard let visitorData = try await innertubeVisitorData(clientVersion: cached.clientVersion, session: session) else {
+                throw ExtractorError.malformedResponse
+            }
+            webSessionCache.value = (visitorData, cached.clientVersion, cached.fetched)
+            return (visitorData, cached.clientVersion)
         }
         var clientVersion: String?
         var request = URLRequest(url: URL(string: "https://www.youtube.com/sw.js_data")!)

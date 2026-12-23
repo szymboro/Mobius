@@ -57,9 +57,9 @@ final class SabrHLSServer: @unchecked Sendable {
     static let autoMaxQuality = 1080
 
     /// - Parameter selectedQuality: initial quality restriction (nil = Auto); see `selectedQuality`.
-    init(manifest: SabrManifest, selectedQuality: Int? = nil, session: URLSession = .shared) throws {
+    init(manifest: SabrManifest, session: SabrSession, selectedQuality: Int? = nil) throws {
         self.manifest = manifest
-        self.session = SabrSession(manifest: manifest, session: session)
+        self.session = session
         self.indexes = SabrIndexStore(session: self.session)
 
         guard let audio = Self.pickAudio(manifest.formats) else { throw ServerError.noPlayableFormats }

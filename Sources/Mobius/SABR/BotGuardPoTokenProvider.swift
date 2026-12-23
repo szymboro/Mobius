@@ -100,19 +100,14 @@ final class BotGuardWebView: NSObject, WKNavigationDelegate {
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
         super.init()
-        webView.customUserAgent = Self.userAgent
         webView.navigationDelegate = self
         webView.isUserInteractionEnabled = false
         webView.alpha = 0.01
     }
 
-    /// Mobile Safari's user agent for this iOS version; also sent with the native requests.
-    static var userAgent: String {
-        let version = UIDevice.current.systemVersion
-        let underscored = version.replacingOccurrences(of: ".", with: "_")
-        let major = version.split(separator: ".").first.map(String.init) ?? "17"
-        return "Mozilla/5.0 (iPhone; CPU iPhone OS \(underscored) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(major).0 Mobile/15E148 Safari/604.1"
-    }
+    /// WebKit's own user agent, also sent with the native requests. BotGuard compares the declared browser
+    /// with the engine it runs in, and YouTube hands out bad tokens when they don't match: never fake it.
+    private var userAgent = ""
 
     static func make() async throws -> BotGuardWebView {
         let view = BotGuardWebView()
@@ -149,9 +144,10 @@ final class BotGuardWebView: NSObject, WKNavigationDelegate {
             arguments: [:]
         )
         guard ready == "true" else { throw BotGuardError("BotGuard page didn't load") }
+        userAgent = try await evaluate("return navigator.userAgent;", arguments: [:]) ?? ""
 
         // 2. Challenge → BotGuard VM → botguardResponse (webPoSignalOutput stays in the page).
-        let challenge = try await Self.botguardRequest(Self.createURL, payload: [Self.requestKey])
+        let challenge = try await botguardRequest(Self.createURL, payload: [Self.requestKey])
         guard let challengeJSON = String(data: challenge, encoding: .utf8) else {
             throw BotGuardError("unreadable challenge")
         }
@@ -165,7 +161,7 @@ final class BotGuardWebView: NSObject, WKNavigationDelegate {
         }
 
         // 3. botguardResponse → integrity token + lifetime.
-        let itData = try await Self.botguardRequest(Self.generateITURL, payload: [Self.requestKey, botguardResponse])
+        let itData = try await botguardRequest(Self.generateITURL, payload: [Self.requestKey, botguardResponse])
         guard let array = try? JSONSerialization.jsonObject(with: itData) as? [Any],
               let integrityToken = array.first as? String
         else {
@@ -260,13 +256,13 @@ final class BotGuardWebView: NSObject, WKNavigationDelegate {
         }
     }
 
-    private static func botguardRequest(_ url: URL, payload: [String]) async throws -> Data {
+    private func botguardRequest(_ url: URL, payload: [String]) async throws -> Data {
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json+protobuf", forHTTPHeaderField: "Content-Type")
-        request.setValue(googleAPIKey, forHTTPHeaderField: "x-goog-api-key")
+        request.setValue(Self.googleAPIKey, forHTTPHeaderField: "x-goog-api-key")
         request.setValue("grpc-web-javascript/0.1", forHTTPHeaderField: "x-user-agent")
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)

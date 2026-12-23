@@ -859,8 +859,8 @@ final class PlayerViewModel: ObservableObject {
     // MARK: SABR
 
     private func startSabr(preferredQuality: String) async throws -> AVPlayerItem {
-        let manifest = try await YouTubeExtractor.sabrManifest(videoId: videoId)
-        let server = try SabrHLSServer(manifest: manifest)
+        let (manifest, session) = try await YouTubeExtractor.sabrStream(videoId: videoId)
+        let server = try SabrHLSServer(manifest: manifest, session: session)
         server.onSessionFailure = { [weak self, weak server] error in
             Task { @MainActor in
                 guard let self, let server else { return }

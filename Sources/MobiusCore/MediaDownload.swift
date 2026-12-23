@@ -45,10 +45,9 @@ public enum MediaDownload {
         while true {
             var gotData = false
             do {
-                let manifest = try await YouTubeExtractor.sabrManifest(videoId: videoId)
+                let (manifest, session) = try await YouTubeExtractor.sabrStream(videoId: videoId)
                 let formats = try select(manifest.formats)
                 guard formats.count == tracks.count else { throw MediaDownloadError.noCompatibleStreams }
-                let session = SabrSession(manifest: manifest)
                 // Progress by bitrate, which is close to the share of the total size.
                 let total = Double(max(formats.reduce(0) { $0 + max($1.bitrate, 1) }, 1))
                 var before = 0.0

@@ -90,6 +90,9 @@ public actor SabrSession {
     /// Give up after this many responses in a row without media (with the server's ~2 s backoff,
     /// about 12 s), so the player can rebuild the stream instead of waiting on a dead session.
     private static let maxEmptyResponses = 6
+    /// The same when YouTube asks for attestation: by then new PO tokens have been tried, and only a
+    /// session with another visitorData helps.
+    private static let maxEmptyResponsesUnattested = 3
     /// New PO tokens per session; all but the first come from a fresh BotGuard attestation.
     private static let maxPoTokenRefreshes = 3
     private static let transientCodes: Set<URLError.Code> = [
@@ -115,6 +118,9 @@ public actor SabrSession {
 
     /// The error that ended this session, if any: every later request fails with it.
     public var failure: (any Error)? { fatalError }
+
+    /// YouTube's last response asked for attestation: it will stop serving after about a minute.
+    var needsAttestation: Bool { lastProtectionStatus >= 2 }
 
     /// Fetches the init segment and the full segment list (duration of every segment).
     public func index(for format: SabrFormat) async throws -> SabrSegmentIndex {
@@ -268,13 +274,14 @@ public actor SabrSession {
         }
         emptyResponses += 1
         partLog.append("empty#\(emptyResponses)")
-        if emptyResponses >= Self.maxEmptyResponses {
+        if emptyResponses >= (needsAttestation ? Self.maxEmptyResponsesUnattested : Self.maxEmptyResponses) {
             let error: SabrStreamError = lastProtectionStatus >= 2
                 ? .attestationRequired
                 : .segmentUnavailable(itag: format.itag, segment: target.segment)
             partLog.append("giving up: \(error.localizedDescription)")
             if lastProtectionStatus >= 2 {
-                // The next session (the player rebuilds the stream) must not reuse this attestation.
+                // The next session (the player rebuilds the stream) must not reuse this attestation or visitorData.
+                YouTubeExtractor.discardVisitorData(manifest.visitorData)
                 await YouTubeExtractor.poTokenProvider?.invalidate()
             }
             fatalError = error
@@ -489,6 +496,7 @@ public actor SabrSession {
             if status == 3 {
                 spsRejectCount += 1
                 if spsRejectCount >= maxRetries {
+                    YouTubeExtractor.discardVisitorData(manifest.visitorData)
                     await YouTubeExtractor.poTokenProvider?.invalidate()
                     fatalError = SabrStreamError.attestationRequired
                     throw SabrStreamError.attestationRequired
@@ -538,7 +546,7 @@ public actor SabrSession {
     }
 
     /// The default-language AAC track with the highest bitrate (falling back to any audio format).
-    private static func defaultAudio(in formats: [SabrFormat]) -> SabrFormat? {
+    static func defaultAudio(in formats: [SabrFormat]) -> SabrFormat? {
         let audio = formats.filter(\.isAudio)
         let preferred = audio.filter { $0.isDefaultAudio && $0.mimeType == "audio/mp4" }
         return (preferred.isEmpty ? audio.filter(\.isDefaultAudio) : preferred).max { $0.bitrate < $1.bitrate }

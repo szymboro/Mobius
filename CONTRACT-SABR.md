@@ -62,6 +62,9 @@ extension YouTubeExtractor {
     public static var playerScriptRunner: (any PlayerScriptRunner)? { get set }
     /// WEB-client player request → SabrManifest. Throws if no provider/runner is set or YouTube refuses.
     public static func sabrManifest(videoId: String, session: URLSession = .shared) async throws -> SabrManifest
+    /// Manifest plus a started session. Swaps the visitorData until YouTube answers without asking for attestation
+    /// (such sessions stop after a minute whatever the PO token). Playback and downloads start here.
+    public static func sabrStream(videoId: String, session: URLSession = .shared) async throws -> (manifest: SabrManifest, session: SabrSession)
 }
 
 /// Exact segment layout of one format, needed up front to write HLS playlists.
